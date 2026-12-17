@@ -359,7 +359,9 @@ def create_sheet(
     commit: bool = True,
 ) -> BingoSheet:
     """Persist a validated sheet and return it."""
+    account = db.query(User).filter_by(email=normalize_email(assigned_email)).first() if assigned_email else None
     sheet = BingoSheet(
+        teacher_name=account.teacher_name or None if account else None,
         sheet_id=sheet_id or new_sheet_id(),
         student_name=payload.student_name,
         parent_name=payload.parent_name,
@@ -741,7 +743,7 @@ def admin_home(
         BingoSheet.assigned_email,
     )
     account_fields = (
-        User.student_name, User.email, User.parent_name, User.parent_email, User.parent_whatsapp
+        User.student_name, User.email, User.parent_name, User.parent_email, User.parent_whatsapp, User.teacher_name
     )
     matching_sheets = sheet_query
     matching_accounts = account_query
@@ -753,6 +755,7 @@ def admin_home(
             or_(*(field.icontains(term, autoescape=True) for field in account_fields))
         )
     all_accounts = account_query.all()
+    account_teachers = {account.email: account.teacher_name or "" for account in all_accounts}
     matched_accounts = {account.email for account in matching_accounts.all()} if search else {
         account.email for account in all_accounts
     }
@@ -772,7 +775,8 @@ def admin_home(
             continue
         if assigned_date and sheet.assigned_date != assigned_date:
             continue
-        if teacher.casefold() not in (sheet.teacher_name or "").casefold():
+        effective_teacher = account_teachers.get(email) or sheet.teacher_name or ""
+        if teacher.casefold() not in effective_teacher.casefold():
             continue
         summary = progress_summary(sheet)
         sheet_progress[sheet.id] = summary
@@ -826,10 +830,21 @@ def admin_home(
     if progress not in {"all", "no_sheets"}:
         other_previews = []
         previews_by_student = {email: [] for email in known_accounts}
+    teacher_only = bool(teacher) and assignment == "all" and not assigned_date and archive == "active"
     if progress == "no_sheets":
-        accounts = [account for account in accounts if not board_counts.get(account.email, 0)]
+        accounts = [
+            account for account in accounts
+            if not board_counts.get(account.email, 0)
+            and teacher.casefold() in (account.teacher_name or "").casefold()
+        ]
     elif progress != "all" or tracking_filter:
-        accounts = [account for account in accounts if sheets_by_student[account.email]]
+        accounts = [
+            account for account in accounts
+            if sheets_by_student[account.email]
+            or (teacher_only and progress == "all" and account.email in matched_accounts
+                and not board_counts.get(account.email, 0)
+                and teacher.casefold() in (account.teacher_name or "").casefold())
+        ]
     def ordered_sheets(rows):
         if sort == "updated_desc":
             return sorted(rows, key=lambda row: (sheet_progress[row.id]["updated"] or datetime.min, row.id), reverse=True)
@@ -863,6 +878,9 @@ def admin_home(
             "progress_filter": progress, "sort_order": sort,
             "assignment_filter": assignment, "assigned_date_filter": assigned_date,
             "teacher_filter": teacher, "archive_filter": archive,
+            "account_teachers": account_teachers,
+            "teacher_names": sorted({name for name in account_teachers.values() if name}
+                                    | {row.teacher_name for row in sheet_query.all() if row.teacher_name}, key=str.casefold),
             "affected": affected, "sheet_action": sheet_action,
             "sheet_progress": sheet_progress,
             "matched": len(other_sheets) + sum(map(len, sheets_by_student.values())),
@@ -1501,8 +1519,10 @@ def admin_delete_sheet(identifier: str, request: Request, db: Session = Depends(
     return RedirectResponse(url=f"/admin?deleted_sheet={quote(sheet_id, safe='')}", status_code=303)
 
 
-def assign_sheet(sheet: BingoSheet, email: Optional[str]) -> None:
+def assign_sheet(db: Session, sheet: BingoSheet, email: Optional[str]) -> None:
     if normalize_email(sheet.assigned_email) != normalize_email(email):
+        account = db.query(User).filter_by(email=normalize_email(email)).first() if email else None
+        sheet.teacher_name = account.teacher_name or None if account else None
         sheet.assigned_at = datetime.now(timezone.utc).replace(tzinfo=None) if email else None
         sheet.marked_cells = [position for position in sheet.marked if position != MCQ_POSITION]
         sheet.mcq_incorrect_attempts = 0
@@ -1537,13 +1557,14 @@ async def admin_assign_sheet(
             request, "admin_sheet.html", context, status_code=422
         )
 
-    teacher = str(form.get("teacher_name", sheet.teacher_name or "")).strip()
+    teacher = str(form.get("teacher_name") or "").strip()
     if len(teacher) > 120:
         return error_page(request, "Use 120 characters or fewer for the teacher name.", 422, user=user)
     if sheet.archived_at is not None:
         return error_page(request, "Restore the sheet before changing its assignment.", 409, user=user)
-    assign_sheet(sheet, assignment.assigned_email)
-    sheet.teacher_name = teacher or None
+    assign_sheet(db, sheet, assignment.assigned_email)
+    if "teacher_name" in form:
+        sheet.teacher_name = teacher or None
     db.commit()
     logger.info(
         "Admin %s assigned sheet %s to %s",
@@ -1573,7 +1594,7 @@ async def admin_assign_existing(request: Request, db: Session = Depends(get_db))
 
     if sheet.archived_at is not None:
         return error_page(request, "Restore the sheet before changing its assignment.", 409, user=user)
-    assign_sheet(sheet, assignment.assigned_email)
+    assign_sheet(db, sheet, assignment.assigned_email)
     db.commit()
     return RedirectResponse(url="/admin", status_code=303)
 
@@ -1606,7 +1627,7 @@ async def admin_manage_sheets(request: Request, db: Session = Depends(get_db)):
         if any(sheet.archived_at is not None for sheet in sheets):
             return error_page(request, "Restore archived sheets before changing their assignments.", 409, user=user)
         for sheet in sheets:
-            assign_sheet(sheet, email)
+            assign_sheet(db, sheet, email)
             if teacher:
                 sheet.teacher_name = teacher
     elif action == "archive":
@@ -1666,7 +1687,7 @@ async def admin_auto_assign_sheets(request: Request, db: Session = Depends(get_d
 
     for sheet, email in zip(sheets, emails):
         db.refresh(sheet)
-        assign_sheet(sheet, email)
+        assign_sheet(db, sheet, email)
         if teacher:
             sheet.teacher_name = teacher
     db.commit()
@@ -1741,7 +1762,7 @@ def student_import_template(request: Request, db: Session = Depends(get_db)):
     if failure:
         return failure
     return Response(
-        "email,student_name,parent_name,parent_email,parent_whatsapp\r\n",
+        "email,student_name,parent_name,parent_email,parent_whatsapp,teacher_name\r\n",
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="students-template.csv"'},
     )
@@ -1798,7 +1819,7 @@ async def import_students(request: Request, db: Session = Depends(get_db)):
                 account = User(email=email, role=auth.role_for_email(email))
                 db.add(account)
             account.registered_student = True
-            update_student_details(db, account, details.model_dump())
+            update_student_details(db, account, details.model_dump(exclude_unset=True))
         db.commit()
     return templates.TemplateResponse(request, "import_students.html", {
         "user": user, "imported": len(rows) if not errors else 0,
@@ -1880,7 +1901,7 @@ async def admin_remove_student(request: Request, db: Session = Depends(get_db)):
             db.delete(sheet)
     else:
         for sheet in detached:
-            assign_sheet(sheet, None)
+            assign_sheet(db, sheet, None)
 
     db.delete(account)
     db.commit()

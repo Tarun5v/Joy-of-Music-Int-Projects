@@ -274,6 +274,24 @@ MIGRATIONS: tuple[Migration, ...] = (
             "ALTER TABLE bingo_sheet ADD COLUMN archived_at TIMESTAMP",
         ),
     ),
+    Migration(
+        version=20,
+        name="student_teacher",
+        statements=(
+            "ALTER TABLE app_user ADD COLUMN teacher_name VARCHAR NOT NULL DEFAULT ''",
+            """UPDATE app_user SET teacher_name = (
+                SELECT MIN(TRIM(teacher_name)) FROM bingo_sheet
+                WHERE LOWER(assigned_email) = app_user.email
+                  AND TRIM(COALESCE(teacher_name, '')) <> ''
+                HAVING COUNT(DISTINCT LOWER(TRIM(teacher_name))) = 1
+            ) WHERE EXISTS (
+                SELECT 1 FROM bingo_sheet WHERE LOWER(assigned_email) = app_user.email
+                  AND TRIM(COALESCE(teacher_name, '')) <> ''
+                GROUP BY LOWER(assigned_email)
+                HAVING COUNT(DISTINCT LOWER(TRIM(teacher_name))) = 1
+            )""",
+        ),
+    ),
 )
 
 

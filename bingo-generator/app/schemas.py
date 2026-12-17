@@ -215,6 +215,7 @@ class StudentDetails(BaseModel):
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
+    teacher_name: str = Field(default="", max_length=120)
     student_name: str = Field(default="", max_length=120)
     parent_name: str = Field(default="", max_length=120)
     parent_email: str = ""
