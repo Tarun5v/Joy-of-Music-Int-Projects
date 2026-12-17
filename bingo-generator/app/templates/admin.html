@@ -174,7 +174,10 @@
                 </div>
                 <div class="field">
                     <label for="teacher-filter">Teacher name</label>
-                    <input type="search" id="teacher-filter" name="teacher" value="{{ teacher_filter }}">
+                    <input type="search" id="teacher-filter" name="teacher" value="{{ teacher_filter }}" list="teacher-names" placeholder="All teachers">
+                    <datalist id="teacher-names">
+                        {% for name in teacher_names %}<option value="{{ name }}">{% endfor %}
+                    </datalist>
                 </div>
                 <div class="field">
                     <label for="archive-filter">Archive status</label>
@@ -202,6 +205,10 @@
         <div class="field">
             <label for="new_student_name">Student name</label>
             <input type="text" id="new_student_name" name="student_name" maxlength="120">
+        </div>
+        <div class="field">
+            <label for="new_teacher_name">Teacher name</label>
+            <input type="text" id="new_teacher_name" name="teacher_name" maxlength="120" list="teacher-names">
         </div>
         <div class="field">
             <label for="new_parent_name">Parent name</label>
@@ -296,7 +303,7 @@
                         <td class="sid">{{ row.sheet_id }}{% if row.archived_at %}<br><span class="hint">Archived</span>{% endif %}</td>
                         <td>{{ row.assigned_email or 'Unassigned' }}</td>
                         <td>{{ row.assigned_date or ('Unknown' if row.assigned_email else '—') }}</td>
-                        <td>{{ row.teacher_name or '—' }}</td>
+                        <td>{{ account_teachers.get(row.assigned_email|lower) or row.teacher_name or '—' }}</td>
                         {% set stats = sheet_progress[row.id] %}
                         <td class="progress-cell">
                             <span class="progress-label">{{ stats.label }}</span>
@@ -377,6 +384,7 @@
                             <div>
                                 <h3>{{ account.student_name or account.email }}</h3>
                                 {% if account.student_name %}<div class="hint">{{ account.email }}</div>{% endif %}
+                                <div class="hint">Teacher: {{ account.teacher_name or 'Unassigned' }}</div>
                                 {% if account.parent_name or account.parent_email or account.parent_whatsapp %}
                                 <div class="hint">{{ [account.parent_name, account.parent_email, account.parent_whatsapp]|reject('equalto', '')|join(' · ') }}</div>
                                 {% endif %}
@@ -400,6 +408,10 @@
                                     <div class="field">
                                         <label for="student-name-{{ account.id }}">Student name</label>
                                         <input id="student-name-{{ account.id }}" name="student_name" value="{{ account.student_name }}" maxlength="120">
+                                    </div>
+                                    <div class="field">
+                                        <label for="teacher-name-{{ account.id }}">Teacher name</label>
+                                        <input id="teacher-name-{{ account.id }}" name="teacher_name" value="{{ account.teacher_name }}" maxlength="120" list="teacher-names">
                                     </div>
                                     <div class="field">
                                         <label for="parent-name-{{ account.id }}">Parent name</label>

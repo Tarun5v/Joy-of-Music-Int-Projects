@@ -92,6 +92,7 @@ class User(Base):
     email = Column(String, nullable=False, unique=True, index=True)
     role = Column(String, nullable=False, default=ROLE_USER)
     registered_student = Column(Boolean, nullable=False, default=False, server_default=false())
+    teacher_name = Column(String, nullable=False, default="", server_default="")
     student_name = Column(String, nullable=False, default="", server_default="")
     parent_name = Column(String, nullable=False, default="", server_default="")
     parent_email = Column(String, nullable=False, default="", server_default="")

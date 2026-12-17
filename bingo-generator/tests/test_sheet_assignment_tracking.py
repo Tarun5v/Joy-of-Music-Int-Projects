@@ -114,3 +114,34 @@ def test_auto_assign_includes_blank_legacy_emails(bank):
         assert sheets["CB-EMPTY"].assigned_email == "first@example.com"
         assert sheets["CB-WHITESPACE"].assigned_email == "second@example.com"
         assert sheets["CB-EVALUATE"].assigned_email == "student@example.com"
+
+
+def test_student_teacher_filter_includes_students_without_sheets(bank):
+    from app.models import User
+
+    client, sessions = bank
+    make_sheet(sessions)
+    assert client.post("/admin/students", data={
+        "email": "no-sheets@example.com", "student_name": "No Sheets Learner",
+        "teacher_name": "Priya Raman",
+    }).status_code == 200
+    with sessions() as db:
+        student_id = db.query(User).filter_by(email="student@example.com").one().id
+    assert client.post(f"/admin/students/{student_id}/edit", data={
+        "teacher_name": "Priya Raman",
+    }).status_code == 200
+    page = client.get("/admin?teacher=priya")
+    assert "No Sheets Learner" in page.text
+    assert "CB-EVALUATE" in page.text
+    assert "CB-EVALUATE" not in client.get("/admin?teacher=other").text
+
+    add_unassigned_sheet(sessions, "CB-NEW")
+    assert client.post("/admin/sheets/assign", data={
+        "sheet_id": "CB-NEW", "assigned_email": "student@example.com",
+    }).status_code == 200
+    with sessions() as db:
+        assert db.query(BingoSheet).filter_by(sheet_id="CB-NEW").one().teacher_name == "Priya Raman"
+    assert client.post(f"/admin/students/{student_id}/edit", data={
+        "teacher_name": "",
+    }).status_code == 200
+    assert "CB-EVALUATE" not in client.get("/admin?teacher=priya").text
