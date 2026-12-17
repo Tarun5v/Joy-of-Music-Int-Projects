@@ -51,7 +51,7 @@ legend { font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transfor
 </style>
 </head>
 <body><main>
-<header><div>Signed in as <strong>{{ user.email }}</strong> (admin)</div><a href="/auth/logout">Sign out</a></header>
+<header><div>Signed in as <strong>{{ user.email }}</strong> ({{ user.admin_label }})</div><a href="/auth/logout">Sign out</a></header>
 {% block admin_navigation %}
 <nav aria-label="Admin navigation">
 <a href="/admin"{% if not request.url.path.startswith("/admin/questions") %} aria-current="page"{% endif %}>Students and sheets</a>

@@ -25,6 +25,7 @@ Per-student sheets:
 from __future__ import annotations
 
 import json
+import os
 import secrets
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -117,6 +118,13 @@ class User(Base):
     @property
     def is_admin(self) -> bool:
         return self.role == ROLE_ADMIN
+
+    @property
+    def admin_label(self) -> str:
+        founder_email = normalize_email(os.environ.get("FOUNDER_EMAIL"))
+        if self.is_admin and founder_email and self.email == founder_email:
+            return "Founder / Admin"
+        return "Admin" if self.is_admin else "Student"
 
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return f"<User id={self.id} email={self.email!r} role={self.role!r}>"

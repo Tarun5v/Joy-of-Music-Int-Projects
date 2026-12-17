@@ -56,7 +56,7 @@
                 {% endif %}
             </div>
             {% if user %}
-            <div class="who">{{ user.email }} · <a href="/auth/logout">Sign out</a></div>
+            <div class="who">{{ user.email }}{% if user.is_admin %} ({{ user.admin_label }}){% endif %} · <a href="/auth/logout">Sign out</a></div>
             {% endif %}
         </div>
 

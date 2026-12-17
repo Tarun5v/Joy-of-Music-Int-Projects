@@ -1091,3 +1091,10 @@ def test_save_preview_and_exit_can_be_resumed_and_assigned(client):
     with SessionLocal() as db:
         sheet = db.query(BingoSheet).filter_by(assigned_email=email).one()
         assert sheet.clue_overrides["A1"] == "Keep this edited clue"
+
+
+def test_founder_label_is_limited_to_designated_admin(monkeypatch):
+    monkeypatch.setenv("FOUNDER_EMAIL", "founder@example.com")
+    assert User(email="founder@example.com", role="admin").admin_label == "Founder / Admin"
+    assert User(email="other@example.com", role="admin").admin_label == "Admin"
+    assert User(email="founder@example.com", role="user").admin_label == "Student"
