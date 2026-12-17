@@ -19,7 +19,7 @@ def bank(tmp_path):
     sessions = sessionmaker(engine, expire_on_commit=False)
     with sessions() as db:
         db.add_all([User(email="admin@example.com", role="admin"),
-                    User(email="student@example.com", role="user")])
+                    User(email="student@example.com", role="user", registered_student=True)])
         db.add(MultipleChoiceQuestionList(
             question="Original C3", options=["First", "Second"], answer_key="A",
         ))

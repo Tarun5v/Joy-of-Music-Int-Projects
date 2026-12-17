@@ -70,6 +70,7 @@ GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
 
 SESSION_COOKIE_NAME = "bingo_session"
 SESSION_EMAIL_KEY = "email"
+SESSION_LOCAL_PENDING_KEY = "local_pending_email"
 SESSION_STATE_KEY = "oauth_state"
 SESSION_NEXT_KEY = "next"
 
@@ -231,6 +232,15 @@ def request_is_local(request) -> bool:
 # ---------------------------------------------------------------------------
 # Users and authorization
 # ---------------------------------------------------------------------------
+def account_is_authorized(db: Session, email: str) -> bool:
+    """Allow configured admins, registered students, and active sheet owners."""
+    canonical = normalize_email(email)
+    if role_for_email(canonical) == ROLE_ADMIN:
+        return True
+    account = db.query(User).filter_by(email=canonical).first()
+    return bool(account and (account.is_admin or account.registered_student)) or assigned_sheet_count(db, canonical) > 0
+
+
 def upsert_user(db: Session, email: str) -> User:
     """Create or refresh the account for a Google email.
 
@@ -297,7 +307,7 @@ def can_self_promote(request, user: Optional[User]) -> bool:
     Only ever true for a signed-in account on a loopback development install, so
     a real deployment (https) never exposes it.
     """
-    return bool(user) and local_login_enabled() and request_is_local(request)
+    return bool(user or request.session.get(SESSION_LOCAL_PENDING_KEY)) and local_login_enabled() and request_is_local(request)
 
 
 def assigned_sheet_count(db: Session, email: str) -> int:
@@ -332,6 +342,7 @@ def landing_url(db: Session, user: User) -> Optional[str]:
 
 
 def sign_in(request, user: User) -> None:
+    request.session.pop(SESSION_LOCAL_PENDING_KEY, None)
     request.session[SESSION_EMAIL_KEY] = normalize_email(user.email)
 
 

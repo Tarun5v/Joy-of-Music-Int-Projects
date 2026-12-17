@@ -498,6 +498,9 @@ def auth_callback(
 
     try:
         email = auth.exchange_code_for_email(code)
+        if not auth.account_is_authorized(db, email):
+            auth.sign_out(request)
+            return error_page(request, UNAUTHORIZED_MESSAGE, 403)
         user = auth.upsert_user(db, email)
     except auth.OAuthError as exc:
         logger.warning("Google sign-in failed: %s", exc)
@@ -629,6 +632,11 @@ async def auth_local_login(request: Request, db: Session = Depends(get_db)):
             status_code=400,
         )
 
+    if auth.admin_exists(db) and not auth.account_is_authorized(db, email):
+        auth.sign_out(request)
+        request.session[auth.SESSION_LOCAL_PENDING_KEY] = email
+        return error_page(request, UNAUTHORIZED_MESSAGE, 403)
+
     try:
         user = auth.upsert_local_user(db, email)
     except ValueError as exc:
@@ -651,7 +659,8 @@ def auth_promote(request: Request, db: Session = Depends(get_db)):
     only from this computer, and never on an ``https`` deployment.
     """
     user = auth.current_user(request, db)
-    if user is None:
+    pending_email = normalize_email(request.session.get(auth.SESSION_LOCAL_PENDING_KEY))
+    if user is None and not pending_email:
         return login_redirect(request)
     if not auth.can_self_promote(request, user):
         return error_page(
@@ -662,7 +671,10 @@ def auth_promote(request: Request, db: Session = Depends(get_db)):
             user=user,
         )
 
+    if user is None:
+        user = auth.upsert_user(db, pending_email)
     auth.promote_to_admin(db, user)
+    auth.sign_in(request, user)
     logger.warning("Local sign-in promoted %s to administrator", user.email)
     return RedirectResponse(url="/admin", status_code=303)
 
@@ -733,7 +745,13 @@ def admin_home(
     tracking_filter = assignment != "all" or assigned_date or teacher or archive != "active"
     search = q.strip()
     sheet_query = db.query(BingoSheet).order_by(BingoSheet.id.desc())
-    account_query = db.query(User).filter(User.role != "admin").order_by(User.email)
+    assigned_accounts = db.query(func.lower(BingoSheet.assigned_email)).filter(
+        BingoSheet.assigned_email.is_not(None)
+    )
+    account_query = db.query(User).filter(
+        User.role != "admin",
+        or_(User.registered_student.is_(True), User.email.in_(assigned_accounts)),
+    ).order_by(User.email)
     sheet_fields = (
         BingoSheet.sheet_id,
         BingoSheet.student_name,
@@ -1856,9 +1874,7 @@ async def admin_edit_student(student_id: int, request: Request, db: Session = De
 async def admin_remove_student(request: Request, db: Session = Depends(get_db)):
     """Remove a student account and detach its boards.
 
-    Deleting the ``app_user`` row alone would not revoke anything: Google sign-in
-    recreates the account on the next attempt. Detaching the boards is what
-    actually takes the dashboard away.
+    Removing the account and detaching its boards revokes access on future sign-ins.
     """
     user, failure = admin_guard(request, db)
     if failure:

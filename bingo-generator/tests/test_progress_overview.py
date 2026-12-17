@@ -13,7 +13,7 @@ def overview_data(sessions):
     with sessions() as db:
         db.add_all([User(email="beta@example.com", student_name="Beta", role="user"),
                     User(email="gamma@example.com", student_name="Gamma", role="user"),
-                    User(email="empty@example.com", student_name="No Sheets", role="user")])
+                    User(email="empty@example.com", student_name="No Sheets", role="user", registered_student=True)])
         ids = [row.id for row in db.query(BingoQuestionList).limit(24)]
         for code, email, marks, solved, updated in (
             ("CB-COMPLETE", "student@example.com", list(GRID_POSITIONS), True, datetime(2026, 1, 1)),

@@ -163,13 +163,16 @@ def test_local_sign_in_denies_unassigned_non_admin(client):
     login_as(client, ADMIN_EMAIL)  # guarantee an administrator exists
     client.cookies.clear()
 
+    stranger = unique_email("stranger")
     response = client.post(
         "/auth/local-login",
-        data={"email": unique_email("stranger")},
+        data={"email": stranger},
         follow_redirects=False,
     )
     assert response.status_code == 403
     assert "not a valid user in the system" in response.text
+    with SessionLocal() as db:
+        assert db.query(User).filter(User.email == stranger).first() is None
 
 
 def test_local_sign_in_rejects_invalid_email(client):
@@ -219,7 +222,7 @@ def test_promotion_is_unavailable_on_a_public_base_url(client, monkeypatch):
     assert "not available here" in response.text
 
     with SessionLocal() as db:
-        assert not db.query(User).filter(User.email == email).one().is_admin
+        assert db.query(User).filter(User.email == email).first() is None
 
 
 def test_local_sign_in_is_off_for_public_base_url(client, monkeypatch):
@@ -351,8 +354,11 @@ def test_unauthorized_email_renders_access_error(client, monkeypatch):
     assert "You are not a valid user in the system." in response.text
     assert "Please contact an administrator for access." in response.text
 
-    # The same message is shown if they revisit the landing page.
-    assert client.get("/").status_code == 403
+    # Rejected accounts are never persisted or signed in.
+    with SessionLocal() as db:
+        assert db.query(User).filter(User.email == stranger).first() is None
+    assert client.get("/").status_code == 200
+    assert client.get("/admin", follow_redirects=False).status_code == 303
 
 
 def test_oauth_failure_shows_error_page(client, monkeypatch):
@@ -1098,3 +1104,13 @@ def test_founder_label_is_limited_to_designated_admin(monkeypatch):
     assert User(email="founder@example.com", role="admin").admin_label == "Founder / Admin"
     assert User(email="other@example.com", role="admin").admin_label == "Admin"
     assert User(email="founder@example.com", role="user").admin_label == "Student"
+
+
+def test_unknown_sign_in_and_legacy_accounts_stay_out_of_student_list(client, monkeypatch):
+    email = unique_email("unregistered")
+    with SessionLocal() as db:
+        db.add(User(email=email, role="user"))
+        db.commit()
+    assert sign_in_via_callback(client, monkeypatch, email).status_code == 403
+    login_as(client, ADMIN_EMAIL)
+    assert email not in client.get("/admin").text
