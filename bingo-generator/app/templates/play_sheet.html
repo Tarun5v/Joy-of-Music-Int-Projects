@@ -26,6 +26,10 @@
         .board-actions a {
             font-size: 12px; color: #0066cc; text-decoration: underline;
         }
+        .board-actions { margin-top:16px; }
+        .board-actions .sheet-preview-button { display:inline-flex; align-items:center; gap:8px; padding:10px 16px; border:1px solid #1559a1; border-radius:6px; background:#1559a1; color:#fff; text-decoration:none; font-size:13px; font-weight:600; transition:background-color 150ms ease,box-shadow 150ms ease; }
+        .board-actions .sheet-preview-button:hover { background:#104981; box-shadow:0 2px 6px #1559a120; }
+        .board-actions .sheet-preview-button:focus-visible { outline:3px solid #83b4e8; outline-offset:3px; }
         {% include "_student_nav_styles.html" %}
         {% include "_sheet_styles.html" %}
     </style>
@@ -35,7 +39,7 @@
         {% include "_student_nav.html" %}
         <h1>Bingo sheet {{ sheet.sheet_id }}</h1>
         <p class="intro">
-            {% if sheet.progress_locked %}This sheet is locked by your teacher: {{ sheet.evaluation_label }}. You can view it, but editing and answers are disabled.{% else %}Tap a square when you hear its clue. Answer the multiple-choice question to unlock C3.{% endif %}
+            {% if sheet.progress_locked %}This sheet is locked by your teacher: {{ sheet.evaluation_label }}. You can view it, but editing and answers are disabled.{% else %}Select a tile to record what you heard. Saving a song entry marks the tile. Answer the question to unlock C3.{% endif %}
         </p>
 
         <section class="board-card">
@@ -49,14 +53,18 @@
 
             {% set interactive = not sheet.progress_locked %}
             {% include "_evaluation_note.html" %}
+            <div id="bingo-result" role="status" style="font-size:15px;font-weight:700;color:#2e7d32;margin:12px 0"></div>
             {% include "_board.html" %}
             {% include "_mcq.html" %}
 
             <div class="board-actions">
-                <a href="/sheet/{{ sheet.sheet_id }}">Open printable view</a>
-                <a href="/sheet/{{ sheet.sheet_id }}/download">Download .docx</a>
+                <a class="sheet-preview-button" href="/sheet/{{ sheet.sheet_id }}/pdf?preview=true" target="_blank" rel="noopener" aria-label="Preview sheet PDF in a new tab">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+                    Preview sheet
+                </a>
             </div>
         </section>
+        {% include "_concert_log.html" %}
     </div>
 
     {% if sheet.schedule_refresh_seconds %}
@@ -83,6 +91,7 @@
             }
 
             function updateProgress(boardId, marked) {
+                if (marked) showBingo(marked);
                 var progress = document.getElementById(boardId + '-progress');
                 if (progress && marked) {
                     progress.textContent = marked.length + ' of 25 squares marked';
@@ -121,25 +130,8 @@
                     var boardId = grid.dataset.sheetId;
                     var position = cell.dataset.position;
 
-                    postJSON('/dashboard/sheet/' + encodeURIComponent(boardId) + '/state', { cell: position })
-                        .then(function (result) {
-                            if (result.status === 401) {
-                                window.location.href = '/auth/login';
-                                return;
-                            }
-                            if (result.status !== 200) {
-                                window.alert(result.data.error || 'Could not save that square.');
-                                return;
-                            }
-                            var marked = result.data.marked || [];
-                            var on = marked.indexOf(position) !== -1;
-                            cell.classList.toggle('marked', on);
-                            cell.setAttribute('aria-pressed', on ? 'true' : 'false');
-                            updateProgress(boardId, marked);
-                        })
-                        .catch(function () {
-                            window.alert('Could not reach the server. Check your connection.');
-                        });
+                    openSongEntry(position);
+
                 }
 
                 cell.addEventListener('click', toggle);

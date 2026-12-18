@@ -234,6 +234,7 @@ class BingoSheet(Base):
     evaluation_status = Column(String, nullable=False, default="open", server_default="open")
     evaluation_statuses = Column(JSON, nullable=False, default=dict)
     evaluation_note = Column(String, nullable=False, default="")
+    concert_log = Column(JSON, nullable=False, default=dict)
     marked_cells = Column(JSON, nullable=False, default=list)
     last_activity_at = Column(DateTime, nullable=True)
     progress_updated_at = Column(DateTime, nullable=True)

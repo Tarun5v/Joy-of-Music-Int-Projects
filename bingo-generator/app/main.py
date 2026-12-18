@@ -2007,6 +2007,98 @@ def play_sheet(identifier: str, request: Request, db: Session = Depends(get_db))
     return templates.TemplateResponse(request, "play_sheet.html", context)
 
 
+@app.post("/dashboard/sheet/{identifier}/concerts")
+async def save_concert_entry(identifier: str, request: Request, db: Session = Depends(get_db)):
+    user, sheet, failure = dashboard_sheet(request, db, identifier)
+    if failure:
+        return failure
+    if sheet.progress_locked:
+        return error_page(request, "This sheet is locked.", 403, user=user)
+    form = await request.form()
+    log = dict(sheet.concert_log or {})
+    concerts = list(log.get("concerts", []))
+    entries = list(log.get("entries", []))
+    def field(name, required=False):
+        value = str(form.get(name, "")).strip()
+        if len(value) > 500 or (required and not value):
+            raise ValueError("Fill in required fields and keep each entry under 500 characters.")
+        return value
+    removed_cell = None
+    next_concert_number = log.get("next_concert_number", max(
+        (int(item["id"][1:]) for item in concerts), default=0) + 1)
+    try:
+        if form.get("action") == "delete":
+            edit_id = field("edit_id", True)
+            if form.get("kind") == "concert":
+                if not any(item["id"] == edit_id for item in concerts):
+                    raise ValueError("Concert not found. Refresh the page.")
+                if any(item["concert"] == edit_id for item in entries):
+                    raise ValueError("Move or delete this concert's song entries before deleting the concert.")
+                concerts = [item for item in concerts if item["id"] != edit_id]
+            elif form.get("kind") == "tracking":
+                if not any(item["cell"] == edit_id for item in entries):
+                    raise ValueError("Song entry not found. Refresh the page.")
+                if edit_id in (sheet.evaluation_statuses or {}):
+                    raise ValueError("This square is controlled by your teacher.")
+                entries = [item for item in entries if item["cell"] != edit_id]
+                removed_cell = edit_id
+            else:
+                raise ValueError("Choose a concert or tracking entry.")
+        elif form.get("kind") == "concert":
+            values = {key: field(key, key in {"date", "artist"}) for key in
+                      ("date", "artist", "accompanists", "venue", "location", "signature")}
+            from datetime import date
+            date.fromisoformat(values["date"])
+            edit_id = field("edit_id")
+            if edit_id:
+                index = next((i for i, item in enumerate(concerts) if item["id"] == edit_id), None)
+                if index is None:
+                    raise ValueError("Concert not found. Refresh the page.")
+                concerts[index] = {"id": edit_id, **values}
+            else:
+                concerts.append({"id": f"C{next_concert_number}", **values})
+                next_concert_number += 1
+        elif form.get("kind") == "tracking":
+            concert = field("concert", True)
+            cell = field("cell", True)
+            if concert not in {item["id"] for item in concerts}:
+                raise ValueError("Add the concert first, then select its ID.")
+            edit_id = field("edit_id")
+            index = next((i for i, item in enumerate(entries) if item["cell"] == edit_id), None) if edit_id else None
+            if edit_id and index is None:
+                raise ValueError("Song entry not found. Refresh the page.")
+            if edit_id and edit_id in (sheet.evaluation_statuses or {}):
+                raise ValueError("The original square is controlled by your teacher.")
+            if cell not in GRID_POSITIONS or cell in (sheet.evaluation_statuses or {}):
+                raise ValueError("This square is controlled by your teacher.")
+            if cell != edit_id and (cell in sheet.marked or cell in {item["cell"] for item in entries}):
+                raise ValueError("Choose an open, unentered square.")
+            values = {key: field(key, key in {"song", "ragam"}) for key in
+                      ("song", "ragam", "thalam", "composer", "improv", "composition_type")}
+            entry = {"cell": cell, "concert": concert, **values}
+            if edit_id:
+                if cell != edit_id:
+                    removed_cell = edit_id
+                entries[index] = entry
+            else:
+                entries.append(entry)
+        else:
+            raise ValueError("Choose a concert or tracking entry.")
+    except ValueError as exc:
+        return error_page(request, str(exc), 422, user=user)
+    updated = db.query(BingoSheet).filter(BingoSheet.id == sheet.id, BingoSheet.concert_log == (sheet.concert_log or {})).update({
+        BingoSheet.concert_log: {**log, "concerts": concerts, "entries": entries, "next_concert_number": next_concert_number},
+        BingoSheet.marked_cells: list(dict.fromkeys([*(position for position in sheet.marked if position != removed_cell), *([cell] if form.get("kind") == "tracking" and form.get("action") != "delete" else [])])),
+        BingoSheet.last_activity_at: datetime.now(timezone.utc).replace(tzinfo=None),
+        BingoSheet.progress_updated_at: datetime.now(timezone.utc).replace(tzinfo=None),
+    }, synchronize_session=False)
+    if not updated:
+        db.rollback()
+        return error_page(request, "The sheet changed. Refresh and try again.", 409, user=user)
+    db.commit()
+    return RedirectResponse(f"/dashboard/sheet/{sheet.sheet_id}", status_code=303)
+
+
 @app.post("/dashboard/sheet/{identifier}/state")
 async def dashboard_sheet_state(
     identifier: str, request: Request, db: Session = Depends(get_db)
@@ -2056,6 +2148,7 @@ async def dashboard_sheet_state(
             marked.remove(position)
         if status == "completed":
             marked.append(position)
+    marked = list(dict.fromkeys([*marked, *(entry["cell"] for entry in (sheet.concert_log or {}).get("entries", []))]))
     sheet.marked_cells = normalize_marked_cells(marked)
     sheet.last_activity_at = datetime.now(timezone.utc).replace(tzinfo=None)
     sheet.progress_updated_at = sheet.last_activity_at
@@ -2231,6 +2324,21 @@ def printable_records(db: Session, sheets: List[BingoSheet]):
     return records
 
 
+@app.get("/sheet/{identifier}/pdf")
+def student_sheet_pdf(identifier: str, request: Request, preview: bool = False, db: Session = Depends(get_db)):
+    user, sheet, failure = viewable_sheet(request, db, identifier)
+    if failure:
+        return failure
+    try:
+        content = render_sheets_pdf(printable_records(db, [sheet]))
+    except ValueError as exc:
+        return error_page(request, str(exc), 400, user=user)
+    filename = re.sub(r"[^A-Za-z0-9_-]", "_", sheet.sheet_id)
+    disposition = "inline" if preview else "attachment"
+    return Response(content, media_type="application/pdf",
+                    headers={"Content-Disposition": f'{disposition}; filename="Carnatic_Bingo_{filename}.pdf"'})
+
+
 @app.get("/admin/sheet/{identifier}/pdf")
 def download_sheet_pdf(identifier: str, request: Request, db: Session = Depends(get_db)):
     user, failure = admin_guard(request, db)
@@ -2291,6 +2399,9 @@ def download_sheet(
     user, sheet, failure = viewable_sheet(request, db, identifier)
     if failure:
         return failure
+
+    if not user.is_admin:
+        return error_page(request, "Word downloads are available only to admins. Use Download PDF for your sheet.", 403, user=user)
 
     clue_texts = ordered_clue_texts(db, sheet)
     if len(clue_texts) != GRID_CELL_COUNT or any(not text for text in clue_texts):

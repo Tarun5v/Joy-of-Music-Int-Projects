@@ -76,3 +76,29 @@ def test_pdf_downloads_are_admin_only(bank):
     client.cookies.set(auth.SESSION_COOKIE_NAME, session_cookie_value("student@example.com"))
     assert client.get("/admin/sheet/CB-EVALUATE/pdf").status_code == 403
     assert client.post("/admin/sheets/download", data={"sheet_ids": ["CB-EVALUATE"], "format": "pdf"}).status_code == 403
+
+
+def test_students_download_only_own_pdf_and_cannot_download_word(bank):
+    client, sessions = bank
+    make_sheet(sessions)
+    client.cookies.set(auth.SESSION_COOKIE_NAME, session_cookie_value("student@example.com"))
+    response = client.get("/sheet/CB-EVALUATE/pdf")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.content.startswith(b"%PDF-")
+    preview = client.get("/sheet/CB-EVALUATE/pdf?preview=true")
+    assert preview.status_code == 200 and preview.content.startswith(b"%PDF-")
+    assert preview.headers["content-disposition"].startswith("inline;")
+    assert response.headers["content-disposition"].startswith("attachment;")
+    assert client.get("/sheet/CB-EVALUATE/download").status_code == 403
+    for path in ("/dashboard/sheet/CB-EVALUATE", "/sheet/CB-EVALUATE"):
+        page = client.get(path)
+        assert ('href="/sheet/CB-EVALUATE/pdf"' in page.text or 'href="/sheet/CB-EVALUATE/pdf?preview=true"' in page.text)
+        assert 'href="/sheet/CB-EVALUATE/download"' not in page.text
+    with sessions() as db:
+        db.query(BingoSheet).one().assigned_email = "different@example.com"
+        db.commit()
+    assert client.get("/sheet/CB-EVALUATE/pdf").status_code == 403
+    assert client.get("/sheet/CB-EVALUATE/pdf?preview=true").status_code == 403
+    client.cookies.clear()
+    assert client.get("/sheet/CB-EVALUATE/pdf", follow_redirects=False).status_code == 303
