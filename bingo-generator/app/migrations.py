@@ -292,6 +292,9 @@ MIGRATIONS: tuple[Migration, ...] = (
             )""",
         ),
     ),
+    Migration(version=21, name="student_concert_log", statements=(
+        "ALTER TABLE bingo_sheet ADD COLUMN concert_log JSON NOT NULL DEFAULT '{}'",
+    )),
 )
 
 
