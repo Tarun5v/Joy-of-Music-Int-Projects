@@ -15,8 +15,8 @@ Carnatic Bingo turns listening at a Carnatic music concert into a 5x5 bingo game
 You'll need Python 3.10 or newer and Git. Once you've cloned the repository, set up the app from its `bingo-generator` directory.
 
 ```bash
-git clone https://github.com/Tarun5v/Joy-of-Music-Int-Projects.git
-cd Joy-of-Music-Int-Projects/bingo-generator
+git clone https://github.com/Tarun5v/carnatic-bingo.git
+cd carnatic-bingo/bingo-generator
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m app.setup_db
