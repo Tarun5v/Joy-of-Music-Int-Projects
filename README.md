@@ -17,10 +17,10 @@ You'll need Python 3.10 or newer and Git. Once you've cloned the repository, set
 ```bash
 git clone https://github.com/Tarun5v/Joy-of-Music-Int-Projects.git
 cd Joy-of-Music-Int-Projects/bingo-generator
-python3 -m venv.venv
-venv/bin/python -m pip install -r requirements.txt
-venv/bin/python -m app.setup_db
-venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m app.setup_db
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Open [http://127.0.0.1:8000](http://127.0.0.1:8000/). If you're testing on your own computer, you can use the local sign-in form without Google OAuth. If you'd like to use Google sign-in, copy `.env.example` to `.env` and follow the configuration steps in the [app guide](bingo-generator/README.md).
@@ -42,15 +42,15 @@ Your data stays in SQLite. On a fresh install, the setup script loads 100 clues 
 
 ```text
 bingo-generator/
- app/ Python routes, database models and templates
- resources/ Question files and printable sheet template
- tests/ Automated application tests
+  app/          Python routes, database models and templates
+  resources/    Question files and printable sheet template
+  tests/        Automated application tests
 ```
 
 You can run the tests from `bingo-generator/`, with this command.
 
 ```bash
-venv/bin/python -m pytest -q
+.venv/bin/python -m pytest -q
 ```
 
 Don't commit your `.env` or student database. They'll contain private data and credentials.
